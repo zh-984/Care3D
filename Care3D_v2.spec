@@ -5,7 +5,7 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=[('core/factory_defaults.json', 'core')],
     hiddenimports=['pynput.keyboard._win32', 'pynput.mouse._win32', 'win32gui', 'win32con', 'win32api', 'win32process'],
     hookspath=[],
     hooksconfig={},

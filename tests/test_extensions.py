@@ -25,6 +25,22 @@ from ui.overlay_window import MotionSicknessOverlay
 from ui.settings_window import SettingsWindow, EditableValueLabel
 from ui.extension_widgets import SetupGuide, OverlayPreview
 
+# Original baseline regressions run independently of release preferences.
+# test_fluent.py covers real bundled defaults and resolution/DPI transforms.
+_baseline_defaults = patch("core.config.factory_config", AppConfig)
+_baseline_geometry = patch("ui.overlay_painter.overlay_scale", return_value=1.0)
+
+
+def setUpModule():
+    _baseline_defaults.start()
+    _baseline_geometry.start()
+
+
+def tearDownModule():
+    _baseline_geometry.stop()
+    _baseline_defaults.stop()
+
+
 APP = QApplication.instance() or QApplication([])
 
 
@@ -334,14 +350,14 @@ class OptionalUiTests(unittest.TestCase):
         self.window._apply_accessibility()
         self.assertEqual(badge.width(), round(original_width * 1.5))
         self.window.update_power_button_state(False)
-        self.assertIn("font-size: 18px", self.window.btn_main_power.styleSheet())
+        self.assertEqual(self.window.btn_main_power.font().pixelSize(), 20)
         with patch("ui.settings_window.QInputDialog.getInt", return_value=(73, True)):
             badge.editor()
         self.assertEqual(self.window.slider_vig_alpha.value(), 73)
         self.manager.config.accessibility_enabled = False
         self.window._apply_accessibility()
         self.assertEqual(badge.width(), original_width)
-        self.assertIn("font-size: 12px", self.window.btn_main_power.styleSheet())
+        self.assertEqual(self.window.btn_main_power.font().pixelSize(), 13)
 
     def test_safe_area_drag_creates_normalized_rectangle(self):
         preview = self.panel.safe_preview

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from ui.theme import BACKGROUND, TEXT
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -56,8 +57,8 @@ def apply_dark_titlebar(widget: QWidget) -> bool:
         # https://learn.microsoft.com/windows/win32/gdi/colorref
         attributes = (
             (_DWMWA_USE_IMMERSIVE_DARK_MODE, wintypes.BOOL(True)),
-            (_DWMWA_CAPTION_COLOR, wintypes.DWORD(0x001E1A17)),  # #171A1E
-            (_DWMWA_TEXT_COLOR, wintypes.DWORD(0x00EEEBE7)),  # #E7EBEE
+            (_DWMWA_CAPTION_COLOR, wintypes.DWORD(int.from_bytes(bytes.fromhex(BACKGROUND[1:]), "little"))),
+            (_DWMWA_TEXT_COLOR, wintypes.DWORD(int.from_bytes(bytes.fromhex(TEXT[1:]), "little"))),
         )
         accepted = [
             set_attribute(hwnd, attribute, ctypes.byref(value), ctypes.sizeof(value)) == 0

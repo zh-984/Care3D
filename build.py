@@ -4,12 +4,15 @@ import os
 import subprocess
 import sys
 import PyQt6
+import argparse
 
-def build():
+def build(distpath=None):
     root = Path(__file__).resolve().parent
     command = [
         sys.executable, "-m", "PyInstaller", "--noconfirm", "Care3D_v2.spec",
     ]
+    if distpath:
+        command.extend(["--distpath", distpath])
     # Keep unrelated native SDKs/codecs off DLL discovery paths during packaging.
     environment = os.environ.copy()
     windows = Path(environment.get("SystemRoot", "C:/Windows"))
@@ -17,7 +20,9 @@ def build():
     environment["PATH"] = os.pathsep.join(map(str, (Path(sys.executable).parent, qt_bin,
                                                     windows / "System32", windows)))
     subprocess.run(command, cwd=root, check=True, env=environment)
-    print(f"EXE: {root / 'dist' / 'Care3D_v2.exe'}")
+    print(f"EXE: {root / (distpath or 'dist') / 'Care3D_v2.exe'}")
 
 if __name__ == "__main__":
-    build()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--distpath", help="Output directory for the executable")
+    build(parser.parse_args().distpath)

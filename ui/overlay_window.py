@@ -53,6 +53,7 @@ class MotionSicknessOverlay(QWidget, OverlayPainter):
         for screen in QApplication.screens():
             if screen not in self._connected_screens:
                 screen.geometryChanged.connect(self._screens_changed)
+                screen.logicalDotsPerInchChanged.connect(self._screens_changed)
                 self._connected_screens.add(screen)
 
     def _screens_changed(self, *args):

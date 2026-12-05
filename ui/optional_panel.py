@@ -14,6 +14,7 @@ from core.hotkey_manager import valid_shortcut
 from core.preset_library import atomic_json
 from ui.settings_window import MarkedCheckBox, NoWheelComboBox
 from ui.extension_widgets import OverlayPreview, SetupGuide
+from ui.theme import GlassButton as QPushButton
 
 
 class OptionalPanel(QWidget):

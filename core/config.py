@@ -153,6 +153,8 @@ def valid_rectangles(value):
 
 def default_profile(name):
     values = profile_values(AppConfig())
+    if name == "custom":
+        values.update({key: value for key, value in _factory_data().items() if key in PROFILE_KEYS})
     if name == "light":
         values.update(vignette_max_alpha=0.45, vignette_idle_alpha=0.08,
                       vignette_sensitivity=2800.0, vignette_threshold=350.0,
@@ -164,6 +166,19 @@ def default_profile(name):
                       vignette_inner_radius=0.50, vignette_contraction=0.12,
                       vignette_decay_time=0.65, anchor_idle_alpha=0.12, anchor_boost_alpha=0.35)
     return values
+
+
+def _factory_data():
+    """Versioned release defaults, independent of the per-user writable settings."""
+    try:
+        return json.loads(Path(__file__).with_name("factory_defaults.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        log.exception("Unable to read bundled defaults")
+        return {}
+
+
+def factory_config():
+    return validated_config(_factory_data())
 
 
 def validated_config(data, include_profiles=True):
@@ -226,7 +241,7 @@ class ConfigManager:
         self._listeners = []
         self._save_hooks = []
         self._reset_hooks = []
-        self.config = AppConfig()
+        self.config = factory_config()
         if config_dir is None:
             root = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
             self.config_dir = str(root / "Care3D")
@@ -302,7 +317,7 @@ class ConfigManager:
     def reset_to_defaults(self):
         if not all([hook() for hook in tuple(self._reset_hooks)]):
             return False
-        self.config = AppConfig()
+        self.config = factory_config()
         saved = self.save()
         self.notify_listeners()
         return saved

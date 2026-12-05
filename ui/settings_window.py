@@ -6,99 +6,30 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QSlider, QCheckBox,
     QPushButton, QColorDialog, QComboBox, QTabWidget,
     QProgressBar, QScrollArea, QFrame, QMessageBox, QApplication,
-    QStyle, QStyleOptionButton, QInputDialog
+    QInputDialog
 )
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal, QSize, QRect
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal, QSize
 from core.win_utils import list_target_windows
-from PyQt6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QColor
 
 from core.config import ConfigManager, PROFILE_NAMES
 from core.mouse_tracker import MouseSpeedTracker
 from core.preset_library import PresetLibrary
-from ui.theme import STYLESHEET, apply_dark_palette
+from ui.theme import (STYLESHEET, apply_dark_palette, MarkedCheckBox, NoWheelSlider,
+                      NoWheelComboBox, EditableValueLabel, BrandLabel, PowerButton,
+                      set_role, swatch_style)
+from ui.theme import (GlassCanvas, GlassFrame as QFrame, GlassButton as QPushButton,
+                      LiquidTabWidget as QTabWidget, LiquidTheme)
 from ui.product_icons import icon as product_icon, app_icon
 from ui.window_frame import apply_dark_titlebar
 
 
 
 # =============================================================================
-# 无滚轮误触组件
-# =============================================================================
-
-class MarkedCheckBox(QCheckBox):
-    """Keep native checkbox behavior and draw a crisp tick over the styled indicator."""
-
-    def paintEvent(self, event):
-        super().paintEvent(event)
-        if self.checkState() != Qt.CheckState.Checked:
-            return
-        option = QStyleOptionButton()
-        self.initStyleOption(option)
-        rect = self.style().subElementRect(QStyle.SubElement.SE_CheckBoxIndicator, option, self)
-        path = QPainterPath()
-        path.moveTo(rect.x() + rect.width() * 0.23, rect.y() + rect.height() * 0.51)
-        path.lineTo(rect.x() + rect.width() * 0.43, rect.y() + rect.height() * 0.71)
-        path.lineTo(rect.x() + rect.width() * 0.78, rect.y() + rect.height() * 0.29)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        color = QColor("#102820" if self.isEnabled() else "#A0ADA6")
-        pen = QPen(color, 2.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-        painter.setPen(pen)
-        painter.drawPath(path)
-        painter.end()
-
-
-class NoWheelSlider(QSlider):
-    """彻底忽略滚轮事件，防止滚动页面时误修改滑块数值"""
-    def wheelEvent(self, event):
-        event.ignore()
-
-
-class NoWheelComboBox(QComboBox):
-    """彻底忽略滚轮事件，防止滚动页面时误切换下拉项"""
-    def wheelEvent(self, event):
-        event.ignore()
-
-
-class EditableValueLabel(QLabel):
-    """The original value badge gains opt-in keyboard and double-click editing."""
-    def __init__(self, text, editor):
-        super().__init__(text)
-        self.editor = editor
-
-    def mouseDoubleClickEvent(self, event):
-        self.editor()
-
-    def keyPressEvent(self, event):
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
-            self.editor()
-        else:
-            super().keyPressEvent(event)
-
-
-class BrandLabel(QLabel):
-    """One existing header cell, with a crisp brand mark instead of an emoji."""
-    def __init__(self):
-        super().__init__("Care3D")
-        self.setContentsMargins(34, 0, 0, 0)
-        self.setFixedWidth(154)
-        self.setAccessibleName("Care3D")
-        self._mark = app_icon().pixmap(128, 128)
-
-    def paintEvent(self, event):
-        super().paintEvent(event)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        size = min(24, self.height() - 2)
-        painter.drawPixmap(QRect(2, (self.height() - size) // 2, size, size), self._mark)
-        painter.end()
-
-
-# =============================================================================
 # 主设置控制面板
 # =============================================================================
 
-class SettingsWindow(QWidget):
+class SettingsWindow(GlassCanvas):
     request_reapply_topmost = pyqtSignal()
     request_toggle_overlay = pyqtSignal()
 
@@ -119,11 +50,14 @@ class SettingsWindow(QWidget):
         self.setWindowTitle("Care3D · 游戏视觉舒适辅助")
         self.setWindowIcon(app_icon())
         # 精致紧凑尺寸：单屏尽收眼底，无需繁琐翻页
-        self.setMinimumSize(720, 640)
-        self.resize(800, 740)
+        self.setMinimumSize(680, 480)
+        self.resize(840, 750)
+        available = QApplication.primaryScreen().availableGeometry()
+        self.resize(min(self.width(), available.width()), min(self.height(), available.height()))
 
         self._apply_compact_stylesheet()
         self._init_ui()
+        self._liquid_theme = LiquidTheme(self)
         self._load_values_to_ui()
 
         # Only update telemetry while the panel is visible.
@@ -138,7 +72,7 @@ class SettingsWindow(QWidget):
 
     def _init_ui(self):
         root_layout = QVBoxLayout(self)
-        root_layout.setContentsMargins(12, 12, 12, 12)
+        root_layout.setContentsMargins(18, 16, 18, 14)
         root_layout.setSpacing(8)
 
         # 1. 紧凑 Header
@@ -148,7 +82,7 @@ class SettingsWindow(QWidget):
         root_layout.addWidget(self._create_compact_presets())
 
         # 3. 游戏设置注意事项提示条
-        root_layout.addWidget(self._create_compact_notice())
+        # The existing notice lives inside the header information band.
 
         # 4. 紧凑 Tab 选项卡
         self.tabs = QTabWidget()
@@ -160,7 +94,9 @@ class SettingsWindow(QWidget):
         from ui.optional_panel import OptionalPanel
         self.optional_panel = OptionalPanel(self, self.library, self.extension_controller)
         self.tabs.addTab(self.optional_panel, product_icon("extensions"), "可选扩展")
-        self.tabs.setIconSize(QSize(14, 14))
+        self.tabs.setIconSize(QSize(15, 15))
+        self.tabs.tabBar().setExpanding(True)
+        self.tabs.setUsesScrollButtons(True)
         root_layout.addWidget(self.tabs, stretch=1)
 
         # 5. 常驻底部遥测监控栏
@@ -174,9 +110,13 @@ class SettingsWindow(QWidget):
         """紧凑 Header"""
         frame = QFrame()
         frame.setObjectName("headerPanel")
-        frame.setFixedHeight(53)
-        layout = QHBoxLayout(frame)
-        layout.setContentsMargins(4, 2, 4, 2)
+        frame.setFixedHeight(96)
+        band = QVBoxLayout(frame)
+        band.setContentsMargins(16, 10, 16, 8)
+        band.setSpacing(2)
+        layout = QHBoxLayout()
+        band.addLayout(layout)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
 
         # 标题
@@ -185,23 +125,27 @@ class SettingsWindow(QWidget):
         layout.addWidget(lbl_title)
 
         badge_pubg = QLabel("游戏舒适辅助")
+        self.product_badge = badge_pubg
         badge_pubg.setObjectName("productBadge")
         layout.addWidget(badge_pubg)
 
         lbl_desc = QLabel("缓解效果因人而异")
+        self.header_description = lbl_desc
         lbl_desc.setObjectName("headerDescription")
         layout.addWidget(lbl_desc)
 
         layout.addStretch()
 
         # 主开关胶囊按钮
-        self.btn_main_power = QPushButton("已开启 · 点击暂停")
+        self.btn_main_power = PowerButton("已开启 · 点击暂停")
         self.btn_main_power.setObjectName("powerButton")
-        self.btn_main_power.setMinimumWidth(164)
+        self.btn_main_power.setFixedWidth(186)
+        self.btn_main_power.setFixedHeight(34)
         self.btn_main_power.setIconSize(QSize(14, 14))
         self.btn_main_power.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_main_power.clicked.connect(self._on_toggle_overlay_clicked)
         layout.addWidget(self.btn_main_power)
+        band.addWidget(self._create_compact_notice())
 
         return frame
 
@@ -211,10 +155,12 @@ class SettingsWindow(QWidget):
         outer = QVBoxLayout(container)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(5)
-        layout = QHBoxLayout()
-        outer.addLayout(layout)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
+        base = QWidget()
+        base.setObjectName("presetBase")
+        layout = QHBoxLayout(base)
+        outer.addWidget(base)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(4)
 
         self.btn_pre_custom = QPushButton("我的设置")
         self.btn_pre_custom.setToolTip("保留升级前的参数；每个方案中的修改都会独立自动保存。")
@@ -243,6 +189,8 @@ class SettingsWindow(QWidget):
         self.lbl_profile_status = QLabel()
         self.lbl_profile_status.setTextFormat(Qt.TextFormat.PlainText)
         self.lbl_profile_status.setObjectName("profileStatus")
+        self.lbl_profile_status.setMinimumWidth(0)
+        self.lbl_profile_status.setWordWrap(True)
         status_row.addWidget(self.lbl_profile_status, 1)
         save_button = QPushButton("保存当前方案")
         save_button.clicked.connect(self._save_config)
@@ -261,7 +209,7 @@ class SettingsWindow(QWidget):
         """PUBG 游戏模式提醒与置顶按钮"""
         frame = QFrame()
         frame.setObjectName("noticePanel")
-        frame.setFixedHeight(38)
+        frame.setFixedHeight(30)
         layout = QHBoxLayout(frame)
         layout.setContentsMargins(4, 2, 4, 2)
         layout.setSpacing(8)
@@ -293,14 +241,14 @@ class SettingsWindow(QWidget):
         scroll.setWidgetResizable(True)
         content = QWidget()
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setContentsMargins(0, 4, 0, 0)
         layout.setSpacing(8)
 
         # 单一卡片承载所有参数，不再多层嵌套
         card = QFrame()
         card.setProperty("class", "compact_card")
         c_layout = QVBoxLayout(card)
-        c_layout.setContentsMargins(10, 8, 10, 8)
+        c_layout.setContentsMargins(16, 14, 16, 14)
         c_layout.setSpacing(6)  # 参数之间紧凑紧挨着 (6px)
 
         # 总开关行
@@ -313,13 +261,13 @@ class SettingsWindow(QWidget):
 
         desc = QLabel("常驻轻度暗角覆盖无鼠标输入的运动场景；转向时再平滑加深并收缩清晰区。")
         desc.setWordWrap(True)
-        desc.setStyleSheet("color: #A0A8B1; font-size: 11px; margin-bottom: 4px;")
+        set_role(desc, "description")
         c_layout.addWidget(desc)
 
         # 分割微线
         sep = QFrame()
         sep.setFixedHeight(1)
-        sep.setStyleSheet("background-color: #323941;")
+        set_role(sep, "separator")
         c_layout.addWidget(sep)
 
         # 紧凑单行参数列表 (紧挨着)
@@ -365,13 +313,13 @@ class SettingsWindow(QWidget):
         scroll.setWidgetResizable(True)
         content = QWidget()
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setContentsMargins(0, 4, 0, 0)
         layout.setSpacing(8)
 
         card = QFrame()
         card.setProperty("class", "compact_card")
         c_layout = QVBoxLayout(card)
-        c_layout.setContentsMargins(10, 8, 10, 8)
+        c_layout.setContentsMargins(16, 14, 16, 14)
         c_layout.setSpacing(6)
 
         # 总开关
@@ -381,12 +329,12 @@ class SettingsWindow(QWidget):
 
         desc = QLabel("可选的固定视觉参照。保持低亮度，避免吸引注意；效果需要个人体验验证。")
         desc.setWordWrap(True)
-        desc.setStyleSheet("color: #A0A8B1; font-size: 11px; margin-bottom: 4px;")
+        set_role(desc, "description")
         c_layout.addWidget(desc)
 
         sep = QFrame()
         sep.setFixedHeight(1)
-        sep.setStyleSheet("background-color: #323941;")
+        set_role(sep, "separator")
         c_layout.addWidget(sep)
 
         # 紧凑参数
@@ -411,7 +359,7 @@ class SettingsWindow(QWidget):
         col_row.setContentsMargins(2, 4, 2, 2)
         lbl_c = QLabel("锚点颜色 & 外发光：")
         lbl_c.setFixedWidth(135)
-        lbl_c.setStyleSheet("font-size: 12px; font-weight: 500; color: #CCD4DA;")
+        set_role(lbl_c, "parameter")
         col_row.addWidget(lbl_c)
 
         self.btn_anc_color = QPushButton("选色")
@@ -422,7 +370,7 @@ class SettingsWindow(QWidget):
 
         self.anc_color_preview = QFrame()
         self.anc_color_preview.setFixedSize(26, 18)
-        self.anc_color_preview.setStyleSheet("border-radius: 3px; border: 1px solid #66737D;")
+        set_role(self.anc_color_preview, "swatch")
         col_row.addWidget(self.anc_color_preview)
 
         col_row.addSpacing(16)
@@ -438,11 +386,11 @@ class SettingsWindow(QWidget):
         c_layout.addWidget(self.chk_edge_triangles)
         triangle_hint = QLabel("四边各一个，固定不动、不会随转向闪动；此选项随当前方案保存。")
         triangle_hint.setWordWrap(True)
-        triangle_hint.setStyleSheet("color: #A0A8B1; font-size: 11px;")
+        set_role(triangle_hint, "description")
         c_layout.addWidget(triangle_hint)
 
         self.slider_edge_triangles_size, self.badge_edge_triangles_size = self._create_compact_slider_row(
-            c_layout, "三角形大小", "三角形底边长度，随系统显示缩放；四边统一调整。",
+            c_layout, "三角形大小", "基准屏幕上的底边长度；随覆盖区域等比缩放，四边统一调整。",
             6, 64, 16, " px")
         triangle_color_row = QHBoxLayout()
         triangle_color_label = QLabel("三角形颜色：")
@@ -462,7 +410,7 @@ class SettingsWindow(QWidget):
         c_layout.addWidget(self.chk_corner_markers)
         corner_hint = QLabel("四角各一个，位置和亮度固定，可独立于圆点开启；勾选后展开设置，随当前方案保存。")
         corner_hint.setWordWrap(True)
-        corner_hint.setStyleSheet("color: #A0A8B1; font-size: 11px;")
+        set_role(corner_hint, "description")
         c_layout.addWidget(corner_hint)
         self.corner_controls = QWidget()
         corner_layout = QVBoxLayout(self.corner_controls)
@@ -489,7 +437,7 @@ class SettingsWindow(QWidget):
             corner_row.addWidget(check)
         corner_layout.addLayout(corner_row)
         self.slider_corner_size, self.badge_corner_size = self._create_compact_slider_row(
-            corner_layout, "四角锚点大小", "每个形状的外框边长，随系统显示缩放。", 6, 120, 24, " px")
+            corner_layout, "四角锚点大小", "基准屏幕上的外框边长；随覆盖区域等比缩放。", 6, 120, 24, " px")
         self.slider_corner_margin, self.badge_corner_margin = self._create_compact_slider_row(
             corner_layout, "四角距屏幕边缘", "形状外边缘到覆盖区域边缘的距离。", 0, 240, 20, " px")
         self.slider_corner_alpha, self.badge_corner_alpha = self._create_compact_slider_row(
@@ -524,18 +472,18 @@ class SettingsWindow(QWidget):
         scroll.setWidgetResizable(True)
         content = QWidget()
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setContentsMargins(0, 4, 0, 0)
         card = QFrame()
         card.setProperty("class", "compact_card")
         controls = QVBoxLayout(card)
-        controls.setContentsMargins(10, 8, 10, 8)
+        controls.setContentsMargins(16, 14, 16, 14)
         controls.setSpacing(6)
         self.chk_reference_columns = MarkedCheckBox("启用四根固定细柱")
         self.chk_reference_columns.toggled.connect(self._on_setting_changed)
         controls.addWidget(self.chk_reference_columns)
         hint = QLabel("横向均分四个区域，每区中央一根细柱。位置和亮度固定，不随视角转动；默认较细、较淡。")
         hint.setWordWrap(True)
-        hint.setStyleSheet("color: #A8B1BA; font-size: 11px;")
+        set_role(hint, "description")
         controls.addWidget(hint)
         self.slider_reference_columns_width, self.badge_reference_columns_width = self._create_compact_slider_row(
             controls, "柱子宽度", "四根柱子统一调整宽度；建议先从 1–3 像素开始，减少画面遮挡。",
@@ -558,7 +506,7 @@ class SettingsWindow(QWidget):
         controls.addLayout(color_row)
         saved_hint = QLabel("本页选项随当前方案保存。绑定游戏窗口时，四根细柱按游戏客户区均分。")
         saved_hint.setWordWrap(True)
-        saved_hint.setStyleSheet("color: #A0A8B1; font-size: 11px;")
+        set_role(saved_hint, "description")
         controls.addWidget(saved_hint)
         layout.addWidget(card)
         layout.addStretch()
@@ -571,13 +519,13 @@ class SettingsWindow(QWidget):
         scroll.setWidgetResizable(True)
         content = QWidget()
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setContentsMargins(0, 4, 0, 0)
         layout.setSpacing(8)
 
         card = QFrame()
         card.setProperty("class", "compact_card")
         c_layout = QVBoxLayout(card)
-        c_layout.setContentsMargins(10, 8, 10, 8)
+        c_layout.setContentsMargins(16, 14, 16, 14)
         c_layout.setSpacing(6)
 
         self.chk_center_dot = MarkedCheckBox("启用屏幕中心固定定焦参考点")
@@ -585,12 +533,12 @@ class SettingsWindow(QWidget):
         c_layout.addWidget(self.chk_center_dot)
 
         desc = QLabel("可选中心参考点，默认关闭；游戏已有准星时通常无需叠加。")
-        desc.setStyleSheet("color: #A0A8B1; font-size: 11px; margin-bottom: 4px;")
+        set_role(desc, "description")
         c_layout.addWidget(desc)
 
         sep = QFrame()
         sep.setFixedHeight(1)
-        sep.setStyleSheet("background-color: #323941;")
+        set_role(sep, "separator")
         c_layout.addWidget(sep)
 
         # 样式与颜色行
@@ -598,7 +546,7 @@ class SettingsWindow(QWidget):
         style_row.setContentsMargins(2, 4, 2, 2)
         lbl_s = QLabel("准星样式 & 颜色：")
         lbl_s.setFixedWidth(135)
-        lbl_s.setStyleSheet("font-size: 12px; font-weight: 500; color: #CCD4DA;")
+        set_role(lbl_s, "parameter")
         style_row.addWidget(lbl_s)
 
         self.cmb_center_style = NoWheelComboBox()
@@ -616,7 +564,7 @@ class SettingsWindow(QWidget):
 
         self.center_color_preview = QFrame()
         self.center_color_preview.setFixedSize(26, 18)
-        self.center_color_preview.setStyleSheet("border-radius: 3px; border: 1px solid #66737D;")
+        set_role(self.center_color_preview, "swatch")
         style_row.addWidget(self.center_color_preview)
         style_row.addStretch()
         c_layout.addLayout(style_row)
@@ -639,20 +587,20 @@ class SettingsWindow(QWidget):
         scroll.setWidgetResizable(True)
         content = QWidget()
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setContentsMargins(0, 4, 0, 0)
         layout.setSpacing(8)
 
         card = QFrame()
         card.setProperty("class", "compact_card")
         c_layout = QVBoxLayout(card)
-        c_layout.setContentsMargins(10, 8, 10, 8)
+        c_layout.setContentsMargins(16, 14, 16, 14)
         c_layout.setSpacing(8)
 
         # 屏幕绑定行
         scr_row = QHBoxLayout()
         lbl_scr = QLabel("覆盖层作用屏幕：")
         lbl_scr.setFixedWidth(135)
-        lbl_scr.setStyleSheet("font-size: 12px; font-weight: 500; color: #CCD4DA;")
+        set_role(lbl_scr, "parameter")
         scr_row.addWidget(lbl_scr)
 
         self.cmb_screen = NoWheelComboBox()
@@ -671,7 +619,7 @@ class SettingsWindow(QWidget):
         key_row = QHBoxLayout()
         lbl_k = QLabel("游戏内全局快捷键：")
         lbl_k.setFixedWidth(135)
-        lbl_k.setStyleSheet("font-size: 12px; font-weight: 500; color: #CCD4DA;")
+        set_role(lbl_k, "parameter")
         key_row.addWidget(lbl_k)
 
         badge_key = QLabel("Ctrl + Alt + H")
@@ -711,7 +659,7 @@ class SettingsWindow(QWidget):
         # 安全声明
         sep = QFrame()
         sep.setFixedHeight(1)
-        sep.setStyleSheet("background-color: #323941;")
+        set_role(sep, "separator")
         c_layout.addWidget(sep)
 
         sec_desc = QLabel(
@@ -720,7 +668,7 @@ class SettingsWindow(QWidget):
             "• 本工具尝试减少视觉刺激，不保证缓解症状；出现恶心或头晕应停止游戏并休息。"
         )
         sec_desc.setWordWrap(True)
-        sec_desc.setStyleSheet("color: #A0A8B1; font-size: 11px; line-height: 1.5;")
+        set_role(sec_desc, "description")
         c_layout.addWidget(sec_desc)
 
         btn_reset = QPushButton("重置所有方案与系统设置")
@@ -738,29 +686,35 @@ class SettingsWindow(QWidget):
         """常驻底部的紧凑遥测监控栏"""
         footer = QFrame()
         footer.setObjectName("footerPanel")
-        footer.setFixedHeight(47)
+        footer.setFixedHeight(48)
         layout = QHBoxLayout(footer)
-        layout.setContentsMargins(4, 2, 4, 2)
+        layout.setContentsMargins(16, 8, 16, 8)
         layout.setSpacing(10)
 
         layout.addWidget(QLabel("鼠标速率："))
         self.bar_speed = QProgressBar()
         self.bar_speed.setRange(0, 20000)
         self.bar_speed.setValue(0)
-        self.bar_speed.setFixedWidth(120)
-        self.bar_speed.setFixedHeight(14)
-        self.bar_speed.setTextVisible(True)
-        self.bar_speed.setFormat("%v 单位/s")
+        self.bar_speed.setFixedWidth(76)
+        self.bar_speed.setFixedHeight(4)
+        self.bar_speed.setTextVisible(False)
         layout.addWidget(self.bar_speed)
+        self.lbl_speed_value = QLabel("0 单位/s")
+        self.lbl_speed_value.setObjectName("speedValue")
+        self.lbl_speed_value.setFixedWidth(110)
+        layout.addWidget(self.lbl_speed_value)
 
         self.lbl_vignette_status = QLabel("暗角：静止")
-        self.lbl_vignette_status.setStyleSheet("color: #A0A8B1; font-size: 11px;")
+        self.lbl_vignette_status.setObjectName("vignetteStatus")
         layout.addWidget(self.lbl_vignette_status)
 
         layout.addStretch()
 
+        self.lbl_status_light = QLabel("\u25cf")
+        self.lbl_status_light.setObjectName("statusLight")
+        layout.addWidget(self.lbl_status_light)
         self.lbl_sleep_status = QLabel("等待渲染状态")
-        self.lbl_sleep_status.setStyleSheet("color: #9CC8B3; font-weight: bold; font-size: 11px;")
+        self.lbl_sleep_status.setObjectName("runtimeStatus")
         layout.addWidget(self.lbl_sleep_status)
 
         return footer
@@ -785,7 +739,7 @@ class SettingsWindow(QWidget):
         # 1. 标题
         lbl_title = QLabel(title)
         lbl_title.setFixedWidth(135)
-        lbl_title.setStyleSheet("font-size: 12px; font-weight: 500; color: #CCD4DA;")
+        set_role(lbl_title, "parameter")
         if tooltip:
             lbl_title.setToolTip(tooltip)
         row_layout.addWidget(lbl_title)
@@ -805,11 +759,14 @@ class SettingsWindow(QWidget):
             value, ok = QInputDialog.getInt(self, title, f"输入数值（{suffix.strip() or '整数'}）", slider.value(), min_val, max_val)
             if ok:
                 slider.setValue(value)
-        badge_val = EditableValueLabel(f"{default_val}{suffix}", edit_value)
-        badge_val.setToolTip("启用可选扩展中的界面辅助后，可双击或按 Enter 输入数值。")
-        badge_val.setFixedWidth(104)
+        badge_val = EditableValueLabel(f"{default_val}{suffix}", edit_value, slider)
+        badge_val.setToolTip("启用界面辅助后可双击或按 Enter 输入数值。")
+        slider.setMinimumWidth(70)
+        row_widget.setMinimumHeight(36)
         badge_val.setAlignment(Qt.AlignmentFlag.AlignCenter)
         badge_val.setObjectName("valueBadge")
+        badge_val.ensurePolished()
+        badge_val.setFixedWidth(max(104, badge_val.fontMetrics().horizontalAdvance(f"{max_val}{suffix}") + 18))
         slider.valueChanged.connect(lambda v: badge_val.setText(f"{v}{suffix}"))
         slider.valueChanged.connect(self._on_setting_changed)
         row_layout.addWidget(badge_val)
@@ -932,6 +889,7 @@ class SettingsWindow(QWidget):
                 widget.setFixedHeight(round(mh * scale))
             if isinstance(widget, EditableValueLabel):
                 widget.setFocusPolicy(Qt.FocusPolicy.StrongFocus if cfg.accessibility_enabled else Qt.FocusPolicy.NoFocus)
+        self._fit_header()
 
     def _scale_dynamic_style(self, widget):
         # Called only after status code assigns a fresh, unscaled stylesheet.
@@ -999,11 +957,13 @@ class SettingsWindow(QWidget):
     def update_power_button_state(self, is_visible: bool):
         self.btn_main_power.setText("已开启 · 点击暂停" if is_visible else "已暂停 · 点击开启")
         self.btn_main_power.setProperty("state", "running" if is_visible else "paused")
-        self.btn_main_power.setIcon(product_icon("pause" if is_visible else "play", "#9DD7BC" if is_visible else "#B8C2CA"))
+        self.btn_main_power.sync_state()
+        self.lbl_status_light.setProperty("state", "running" if is_visible else "paused")
+        self.lbl_status_light.style().unpolish(self.lbl_status_light)
+        self.lbl_status_light.style().polish(self.lbl_status_light)
         self.btn_main_power.style().unpolish(self.btn_main_power)
         self.btn_main_power.style().polish(self.btn_main_power)
-        self.btn_main_power.setStyleSheet("font-size: 12px; font-weight: 600;")
-        self._scale_dynamic_style(self.btn_main_power)
+        self.btn_main_power.update()
 
     def _apply_preset(self, name):
         # Live controls already updated the model, even if debounce hasn't fired.
@@ -1075,9 +1035,21 @@ class SettingsWindow(QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self._fit_header()
         apply_dark_titlebar(self)
         self.telemetry_timer.start()
         self._update_telemetry()
+
+    def _fit_header(self):
+        # Secondary text yields before the brand or power control.
+        font_scale = self.cfg_mgr.config.font_scale / 100 if self.cfg_mgr.config.accessibility_enabled else 1
+        self.header_description.setVisible(self.width() >= 800 * font_scale)
+        self.product_badge.setVisible(self.width() >= 610 * font_scale)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "header_description"):
+            self._fit_header()
 
     def hideEvent(self, event):
         super().hideEvent(event)
@@ -1133,7 +1105,7 @@ class SettingsWindow(QWidget):
             self._on_setting_changed()
 
     def _update_color_preview(self, frame: QFrame, hex_color: str):
-        frame.setStyleSheet(f"background-color: {hex_color}; border-radius: 3px; border: 1px solid #66737D;")
+        frame.setStyleSheet(swatch_style(hex_color))
 
     def _on_screen_selected(self, index: int):
         if self._loading:
@@ -1169,6 +1141,13 @@ class SettingsWindow(QWidget):
         self.lbl_input_source.setToolTip(f"配置文件：{self.cfg_mgr.config_path}")
         spd = self.mouse_tracker.smoothed_speed
         self.bar_speed.setValue(min(20000, max(0, int(spd))))
+        self.lbl_speed_value.setText(f"{max(0, int(spd)):>5} 单位/s")
+        running = self.overlay_ref.isVisible() if self.overlay_ref else self.cfg_mgr.config.overlay_visible
+        self.lbl_status_light.setProperty("state", "running" if running else "paused")
+        self.lbl_status_light.style().unpolish(self.lbl_status_light)
+        self.lbl_status_light.style().polish(self.lbl_status_light)
+        if not self.overlay_ref:
+            self.lbl_sleep_status.setText("叠加层已开启" if running else "叠加层已暂停")
         if self.tabs.currentWidget() is self.optional_panel:
             self.optional_panel.refresh_runtime()
 
@@ -1177,18 +1156,18 @@ class SettingsWindow(QWidget):
             alpha = self.overlay_ref.current_vignette_alpha
             if alpha > 0.005:
                 self.lbl_vignette_status.setText(f"暗角: {int(alpha * 100)}%")
-                self.lbl_vignette_status.setStyleSheet("color: #A4CDBC; font-weight: bold; font-size: 11px;")
+                set_role(self.lbl_vignette_status, "activeStatus")
             else:
                 self.lbl_vignette_status.setText("暗角: 静止")
-                self.lbl_vignette_status.setStyleSheet("color: #A0A8B1; font-size: 11px;")
+                set_role(self.lbl_vignette_status, "idleStatus")
             self._scale_dynamic_style(self.lbl_vignette_status)
 
             if self.overlay_ref.is_sleeping:
                 self.lbl_sleep_status.setText("静止 · 暂停重绘" if self.overlay_ref.isVisible() else self.overlay_ref.status_text)
-                self.lbl_sleep_status.setStyleSheet("color: #9CC8B3; font-weight: bold; font-size: 11px;")
+                set_role(self.lbl_sleep_status, "activeStatus")
             else:
                 self.lbl_sleep_status.setText(f"动态 · 上限 {self.cfg_mgr.config.fps_limit} FPS")
-                self.lbl_sleep_status.setStyleSheet("color: #A9BAB3; font-weight: bold; font-size: 11px;")
+                set_role(self.lbl_sleep_status, "activeStatus")
 
     def closeEvent(self, event):
         self._save_config()

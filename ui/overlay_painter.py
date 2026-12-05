@@ -4,6 +4,7 @@ from collections import OrderedDict
 from PyQt6.QtCore import Qt, QPointF, QRectF
 from PyQt6.QtGui import QPainter, QColor, QRadialGradient, QPen, QBrush, QImage, QPolygonF, QPainterPath
 from core.config import AppConfig
+from ui.display_metrics import overlay_scale
 
 
 class OverlayPainter:
@@ -15,6 +16,10 @@ class OverlayPainter:
 
     def paint_layers(self, painter, width, height, cfg):
         painter.save()
+        # Normalize every layer together, including stroke widths and safe zones.
+        scale = overlay_scale(width, height)
+        painter.scale(scale, scale)
+        width, height = width / scale, height / scale
         if cfg.safe_zones_enabled:
             clip = QPainterPath()
             clip.addRect(QRectF(0, 0, width, height))

@@ -7,6 +7,8 @@ from PyQt6.QtWidgets import (QWidget, QDialog, QVBoxLayout, QLabel, QComboBox,
 from core.config import default_profile, valid_rectangles
 from core.extensions import recommend_input
 from ui.overlay_painter import OverlayPainter
+from ui.theme import paint_preview_background
+from ui.theme import GlassButton as QPushButton
 
 
 class OverlayPreview(QWidget):
@@ -35,12 +37,7 @@ class OverlayPreview(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.fillRect(self.rect(), QColor("#26384A"))
-        painter.setPen(QPen(QColor("#3D5266"), 1))
-        for x in range(0, self.width(), 40):
-            painter.drawLine(x, 0, x, self.height())
-        for y in range(0, self.height(), 40):
-            painter.drawLine(0, y, self.width(), y)
+        paint_preview_background(painter, self.rect())
         painter.setPen(QColor("#E3EAF0"))
         painter.drawText(QRectF(0, 0, self.width(), self.height()), Qt.AlignmentFlag.AlignCenter, "游戏画面示意")
         self.renderer._comfort_active = self.comfort and self.config.comfort_enabled

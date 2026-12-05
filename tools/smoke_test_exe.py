@@ -68,6 +68,12 @@ def main():
             raise RuntimeError("Startup or shutdown checkpoint missing")
         if not (directory / "config.json").is_file() or (directory / "care3d.lock").exists():
             raise RuntimeError("Configuration save or instance cleanup failed")
+        if not args.optional_features:
+            expected = json.loads((Path(__file__).resolve().parents[1] / "core" / "factory_defaults.json").read_text(encoding="utf-8"))
+            saved = json.loads((directory / "config.json").read_text(encoding="utf-8"))
+            if saved != expected:
+                changed = sorted(key for key in set(saved) | set(expected) if saved.get(key) != expected.get(key))
+                raise RuntimeError(f"Packaged factory defaults differ: {changed}")
     print("Packaged initialization, configuration save and shutdown passed" + (" (optional features enabled)." if args.optional_features else "."))
 
 

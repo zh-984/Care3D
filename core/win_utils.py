@@ -109,6 +109,15 @@ def client_geometry(hwnd, screens):
         info = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, 2))
         screen = next((s for s in screens if s.name() == info.get("Device")), None)
         if screen is None:
+            # Qt may report an EDID model name instead of Win32's DISPLAY name.
+            # Windows preserves physical monitor origins in Qt's virtual desktop.
+            mx, my, mr, mb = info["Monitor"]
+            candidates = [s for s in screens if s.geometry().x() == mx and s.geometry().y() == my
+                          and abs(s.geometry().width() * s.devicePixelRatio() - (mr-mx)) <= 2
+                          and abs(s.geometry().height() * s.devicePixelRatio() - (mb-my)) <= 2]
+            if len(candidates) == 1:
+                screen = candidates[0]
+        if screen is None:
             return None  # Keep the selected screen rather than guess a mixed-DPI mapping.
         ratio = screen.devicePixelRatio()
         origin = screen.geometry()

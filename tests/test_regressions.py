@@ -23,6 +23,22 @@ from core.raw_input import RAWINPUTHEADER, RAWMOUSE, RawMouseInput
 from ui.overlay_window import MotionSicknessOverlay
 from ui.settings_window import SettingsWindow
 
+# Original baseline regressions run independently of release preferences.
+# test_fluent.py covers real bundled defaults and resolution/DPI transforms.
+_baseline_defaults = patch("core.config.factory_config", AppConfig)
+_baseline_geometry = patch("ui.overlay_painter.overlay_scale", return_value=1.0)
+
+
+def setUpModule():
+    _baseline_defaults.start()
+    _baseline_geometry.start()
+
+
+def tearDownModule():
+    _baseline_geometry.stop()
+    _baseline_defaults.stop()
+
+
 APP = QApplication.instance() or QApplication([])
 
 
