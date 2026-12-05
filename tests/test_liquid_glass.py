@@ -62,14 +62,35 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=True, sort_keys=True).encode()).hexdigest()
 
 
+def stable_ast_dump(node):
+    """Match compact snapshots without Python-version-specific empty fields."""
+    if isinstance(node, ast.AST):
+        fields = []
+        for name, value in ast.iter_fields(node):
+            if value == [] or (value is None and not (isinstance(node, ast.Constant) and name == "value")):
+                continue
+            fields.append(f"{name}={stable_ast_dump(value)}")
+        return f"{type(node).__name__}({', '.join(fields)})"
+    if isinstance(node, list):
+        return f"[{', '.join(stable_ast_dump(value) for value in node)}]"
+    return repr(node)
+
+
 class UiContractTests(unittest.TestCase):
+    def test_snapshot_format_preserves_semantic_changes_without_empty_fields(self):
+        simple = ast.parse("def f():\n    return 1").body[0]
+        self.assertEqual(stable_ast_dump(simple),
+                         "FunctionDef(name='f', args=arguments(), body=[Return(value=Constant(value=1))])")
+        self.assertNotEqual(stable_ast_dump(simple), stable_ast_dump(ast.parse("def f():\n    return 2").body[0]))
+        self.assertIn("Constant(value=None)", stable_ast_dump(ast.parse("x = None")))
+
     def test_existing_chinese_text_signal_bindings_and_business_handlers_are_unchanged(self):
         for name, expected in BASELINE.items():
             tree = ast.parse((ROOT / name).read_text(encoding="utf-8"))
             strings = sorted(node.value for node in ast.walk(tree)
                              if isinstance(node, ast.Constant) and isinstance(node.value, str)
                              and any("\u4e00" <= char <= "\u9fff" for char in node.value))
-            connects = sorted(ast.dump(node, include_attributes=False)
+            connects = sorted(stable_ast_dump(node)
                               for node in ast.walk(tree) if isinstance(node, ast.Call)
                               and isinstance(node.func, ast.Attribute)
                               and node.func.attr == "connect")
@@ -79,7 +100,7 @@ class UiContractTests(unittest.TestCase):
             methods = {node.name: node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
             for method, expected_digest in expected["bodies"].items():
                 with self.subTest(file=name, handler=method):
-                    self.assertEqual(digest(ast.dump(methods[method], include_attributes=False)),
+                    self.assertEqual(digest(stable_ast_dump(methods[method])),
                                      expected_digest, "Business handler changed")
 
 
